@@ -22,6 +22,7 @@ const base = (o = {}) => ({
   "switch.calimero_sentry_mode": st(o.sentry ?? "off"),
   "sensor.calimero_time_to_full_charge": st(o.ttf ?? 0, o.ttfUnit === null ? {} : { unit_of_measurement: o.ttfUnit || "h" }),
   "update.calimero_update": st(o.upd ?? "off"),
+  "sensor.calimero_time_to_arrival": st(o.eta ?? "unknown", o.etaUnit ? { unit_of_measurement: o.etaUnit } : { device_class: "timestamp" }),
   "binary_sensor.calimero_status": st("on"),
 });
 const hass = (states) => ({ states });
@@ -53,6 +54,8 @@ function read(c) {
     update: e.update.classList.contains("show"),
     pctInBar: e.pct.parentElement === e.barrow,
     img: e.img.getAttribute("src"),
+    arriving: e.card.classList.contains("arriving"),
+    eta: e.etaTime.textContent,
   };
 }
 const v = (states, config) => read(render(states, config));
@@ -139,6 +142,45 @@ r = v(base({ upd: "off" }));
 assert(!r.update);
 r = v(base({ upd: "unavailable" }));
 assert(!r.update);
+
+// arrival: replaces the range while a route is active, in HA's time format
+{
+  const inMin = (m) => new w.Date(w.Date.now() + m * 60000);
+  const hm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const h24 = (states, config) => { const c = new Card(); w.document.body.appendChild(c); c.setConfig(config || {}); c.hass = { states, locale: { language: "en-GB", time_format: "24" } }; return c; };
+  const t = inMin(12);
+  let c = h24(base({ eta: t.toISOString() }));
+  r = read(c);
+  assert(r.arriving, "timestamp in the future: arriving");
+  assert.equal(r.eta, hm(t), "arrival as HH:MM");
+  assert.equal(c._el.eta.title, `Arrives ${hm(t)}`);
+  assert(c._etaTimer, "timer armed for the arrival");
+  c.remove();
+  assert.equal(c._etaTimer, null, "timer cleared on disconnect");
+  r = read(h24(base({ eta: 25, etaUnit: "min" })));
+  assert(r.arriving, "minutes to go also work");
+  assert.equal(r.eta, hm(inMin(25)));
+  r = read(h24(base({ eta: inMin(-3).toISOString() })));
+  assert(!r.arriving, "past: range stays");
+  for (const bad of ["unknown", "unavailable", "", "garbage", 0]) {
+    r = v(base({ eta: bad, etaUnit: bad === 0 ? "min" : undefined }));
+    assert(!r.arriving, `no arrival for ${JSON.stringify(bad)}`);
+    assert.equal(r.range, "390 km");
+  }
+  r = v(base({ eta: t.toISOString() }), { entities: { arrival: null } });
+  assert(!r.arriving, "null switches it off");
+  // once the time has passed the card drops the arrival by itself
+  c = h24(base({ eta: new w.Date(w.Date.now() + 2000).toISOString() }));
+  assert(c.shadowRoot.querySelector("ha-card").classList.contains("arriving"));
+  const now = w.Date.now;
+  w.Date.now = () => now.call(w.Date) + 5000;
+  try { c._update(); } finally { w.Date.now = now; }
+  assert(!read(c).arriving, "passed: range back");
+  assert.equal(c._etaTimer, null);
+  // 12 hour setting
+  c = new Card(); c.setConfig({}); c.hass = { states: base({ eta: t.toISOString() }), locale: { language: "en-US", time_format: "12" } };
+  assert(/(AM|PM)$/i.test(read(c).eta), "12 hour clock: " + read(c).eta);
+}
 
 // all three at once
 r = v(base({ sentry: "on", ch: "charging", ttf: 1.33, upd: "on" }));

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.0
+
+### Added
+* **Arrival time:** while navigation has an arrival time, a chequered flag and the time ("19:50") replace the range on the status line. The range comes back when the time is unknown or has passed; the card re-renders once at that moment by itself. `arrival`, default `sensor.calimero_time_to_arrival`: a timestamp sensor (Tesla Fleet, Teslemetry) or minutes to go. Follows HA's 12/24 hour setting. In the visual editor; `null` switches it off.
+
 ## v0.4.0
 
 ### Added

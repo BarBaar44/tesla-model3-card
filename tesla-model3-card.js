@@ -11,7 +11,7 @@
  * https://github.com/BarBaar44/tesla-model3-card  (MIT)
  */
 
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 
 const HOLD_MS = 500;
 const MOVE_TOLERANCE_PX = 10;
@@ -35,6 +35,7 @@ const TESLA_DEFAULTS = {
     lock: "lock.calimero_lock",
     sentry: "switch.calimero_sentry_mode",
     time_to_full: "sensor.calimero_time_to_full_charge",
+    arrival: "sensor.calimero_time_to_arrival",
     update: "update.calimero_update",
     more_info: "binary_sensor.calimero_status",
   },
@@ -162,6 +163,11 @@ ${Object.values(TESLA_COLORS).map(([v, d]) => `    ${v}: ${d};`).join("\n")}
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
   .status { flex: 0 1 auto; min-width: 0; }
   .num { flex: none; }
+  /* Arrival time takes the range's place while a route is active. */
+  .eta { display: none; align-items: center; gap: 3px; color: var(--primary-text-color); }
+  .eta ha-icon { --mdc-icon-size: 12px; width: 12px; height: 12px; display: flex; flex: none; }
+  .arriving .eta { display: flex; }
+  .arriving .range { display: none; }
 
   /* Small icons always get an explicit size. */
   .lock { display: none; flex: none; width: 14px; height: 14px; color: var(--tc-locked); }
@@ -324,6 +330,7 @@ class TeslaModel3Card extends HTMLElement {
         <div class="line">
           <span class="s status"></span>
           <span class="s num range"></span>
+          <span class="s num eta"><ha-icon icon="mdi:flag-checkered"></ha-icon><span class="at"></span></span>
         </div>
         <div class="barrow"><div class="bar"><div class="fill"></div><div class="tick"></div></div><span class="pct"></span></div>
       </ha-card>`;
@@ -332,7 +339,7 @@ class TeslaModel3Card extends HTMLElement {
       card: $("ha-card"), carbox: $(".carbox"), img: $(".carbox > img"), paint: $(".paint"), name: $(".p"),
       lock: $(".lock"), lockIcon: $(".lock ha-icon"),
       sentry: $(".badge.sentry"), charge: $(".badge.charge"), chargeLeft: $(".badge.charge .left"), update: $(".badge.update"),
-      pct: $(".pct"), status: $(".status"), range: $(".range"),
+      pct: $(".pct"), status: $(".status"), range: $(".range"), eta: $(".eta"), etaTime: $(".eta .at"),
       barrow: $(".barrow"), fill: $(".fill"), tick: $(".tick"),
     };
     this._el.name.textContent = this._config.name;
@@ -521,6 +528,46 @@ class TeslaModel3Card extends HTMLElement {
     return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
   }
 
+  /* Arrival as a Date: a timestamp sensor (Tesla Fleet, Teslemetry) or a number of minutes. Null when unknown or past. */
+  _arrival() {
+    const v = this._val("arrival");
+    if (!v) return null;
+    const n = teslaNum(v);
+    const s = this._s("arrival");
+    let t;
+    if (n !== null) {
+      const unit = String((s.attributes && s.attributes.unit_of_measurement) || "min").toLowerCase();
+      const min = unit === "h" ? n * 60 : unit === "s" ? n / 60 : n;
+      if (min <= 0) return null;
+      t = Date.now() + min * 60000;
+    } else {
+      t = Date.parse(v);
+    }
+    return Number.isFinite(t) && t > Date.now() ? new Date(t) : null;
+  }
+
+  _clock(d) {
+    const loc = (this._hass && this._hass.locale) || {};
+    const tf = loc.time_format;
+    const opts = { hour: "2-digit", minute: "2-digit" };
+    if (tf === "12") opts.hour12 = true;
+    else if (tf === "24") opts.hour12 = false;
+    try {
+      return d.toLocaleTimeString(tf === "system" ? undefined : loc.language || undefined, opts);
+    } catch (err) {
+      return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    }
+  }
+
+  connectedCallback() {
+    if (this._hass && this._el) this._update();
+  }
+
+  disconnectedCallback() {
+    clearTimeout(this._etaTimer);
+    this._etaTimer = null;
+  }
+
   _update() {
     if (!this._hass || !this._el) return;
     const e = this._el;
@@ -580,6 +627,18 @@ class TeslaModel3Card extends HTMLElement {
     // Update available
     e.update.classList.toggle("show", String(this._val("update") || "").toLowerCase() === "on");
 
+    // Arrival: replaces the range while a route is active. One timer hides it once the time has passed.
+    const at = this._arrival();
+    e.card.classList.toggle("arriving", !!at);
+    clearTimeout(this._etaTimer);
+    this._etaTimer = null;
+    if (at) {
+      const hm = this._clock(at);
+      set(e.etaTime, hm);
+      e.eta.title = `Arrives ${hm}`;
+      this._etaTimer = setTimeout(() => { this._etaTimer = null; this._update(); }, Math.min(at - Date.now() + 1000, 2147483647));
+    }
+
     // Driving
     const s = this._s("driving");
     e.card.classList.toggle("driving", !!s && s.state === "on");
@@ -609,6 +668,7 @@ const TESLA_ENTITY_FIELDS = [
   ["lock", "Lock", ["lock"]],
   ["sentry", "Sentry mode", ["switch", "binary_sensor", "input_boolean"]],
   ["time_to_full", "Time to full charge", ["sensor"]],
+  ["arrival", "Arrival time (navigation)", ["sensor"]],
   ["update", "Software update", ["update", "binary_sensor"]],
   ["more_info", "Tap and hold target", null],
 ];
@@ -817,7 +877,7 @@ if (!window.customCards.some((c) => c.type === "tesla-model3-card")) {
   window.customCards.push({
     type: "tesla-model3-card",
     name: "Tesla Model 3 Card",
-    description: "Compact Tesla card: car picture, status, battery bar with charge limit, range, lock, sentry, charging and update badges.",
+    description: "Compact Tesla card: car picture, status, battery bar with charge limit, range or arrival time, lock, sentry, charging and update badges.",
     preview: true,
     documentationURL: "https://github.com/BarBaar44/tesla-model3-card",
   });
