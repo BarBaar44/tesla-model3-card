@@ -6,13 +6,13 @@ A compact Lovelace card for a Tesla: the car as the picture, its status, battery
 
 * **The car** fills the top of the card, as large as the space above the text allows. While someone is in the car its wheels spin and the body bobs a little on its suspension.
 * **Name line:** "Tesla" with the lock (grey when locked, red when unlocked) and the badges right after it.
-* **Status line:** the status text, trimmed and cut off with an ellipsis when it is too long, with the range on the right.
+* **Status line:** the status text, trimmed and cut off with an ellipsis when it is too long, with the range on the right. While navigation has an arrival time, a chequered flag and the arrival time ("🏁 19:50") take the range's place; the range comes back once the time is unknown or has passed.
 * **Battery bar:** green, amber below 50%, red below 20%, pulsing yellow while charging, with a tick at the charge limit and the battery % at its end.
 * **Badges**, side by side after the lock:
   * **Sentry mode:** camera icon, red when on, grey when off.
   * **Charging:** a yellow pill with a lightning bolt and the time to full ("1:20"), only while charging.
   * **Software update:** blue update icon, only when an update is available.
-* All animations stop when the system asks for reduced motion. Re-renders only when one of its own entities changes.
+* All animations stop when the system asks for reduced motion. Re-renders only when one of its own entities changes, plus once when the arrival time passes.
 
 ![Driving: wheels spin, the body bobs](https://raw.githubusercontent.com/BarBaar44/tesla-model3-card/main/animation.gif)
 
@@ -63,6 +63,7 @@ A misspelled option or entity role shows an error card instead of being ignored.
 | `sentry`       | `switch.calimero_sentry_mode`          | sentry badge: `on` red, `off` grey, other states hidden |
 | `time_to_full` | `sensor.calimero_time_to_full_charge`  | time in the charging badge, as h:mm (hours; the sensor's unit wins) |
 | `update`       | `update.calimero_update`               | update badge while `on` |
+| `arrival`      | `sensor.calimero_time_to_arrival`      | arrival time in place of the range: a timestamp (Tesla Fleet, Teslemetry) or minutes to go; hidden when unknown or past. Shown in HA's time format |
 | `more_info`    | `binary_sensor.calimero_status`        | target of tap and hold |
 
 ### Colors

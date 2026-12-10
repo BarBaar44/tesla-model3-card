@@ -18,6 +18,7 @@ entities:
   sentry: switch.calimero_sentry_mode
   time_to_full: sensor.calimero_time_to_full_charge
   update: update.calimero_update
+  arrival: sensor.calimero_time_to_arrival
   more_info: binary_sensor.calimero_status
 tap_action:
   action: more-info
